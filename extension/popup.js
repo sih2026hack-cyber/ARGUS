@@ -71,6 +71,10 @@ chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
 
 $('settings').onclick = () => { chrome.runtime.openOptionsPage(); window.close(); };
 $('auto').onchange = () => chrome.storage.sync.set({ auto: $('auto').checked });
-// Private messages: on unless switched off. Takes effect at once in open tabs.
-chrome.storage.sync.get('messages').then(({ messages }) => { $('messages').checked = messages !== false; });
+// Private messages & incoming shield: on unless switched off. Takes effect at once in open tabs.
+chrome.storage.sync.get(['messages', 'shield']).then(({ messages, shield }) => {
+  $('messages').checked = messages !== false;
+  $('shield').checked = shield !== false;
+});
 $('messages').onchange = () => chrome.storage.sync.set({ messages: $('messages').checked, whatsapp: $('messages').checked });
+$('shield').onchange = () => chrome.storage.sync.set({ shield: $('shield').checked });

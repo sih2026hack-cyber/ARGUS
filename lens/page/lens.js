@@ -1,9 +1,9 @@
 // Argus Lens page (served by ARGUS at /lens). Moved out of index.html so the page runs under a strict CSP.
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const HARM = { violence: 'Graphic violence', sexual: 'Sexual content', hate: 'Hate', threat: 'Threat', doxxing: 'Private information', self_harm: 'Self-harm', deceptive_fake: 'Deceptive fake' };
+  const HARM = { violence: 'Graphic violence', sexual: 'Sexual content', hate: 'Hate', threat: 'Threat', doxxing: 'Private information', self_harm: 'Self-harm', deceptive_fake: 'Deceptive fake', morphing_deepfake: 'Morphed / deepfake likeness' };
   // What a viewer is told about someone else's harmful post (they aren't posting anything).
-  const HARM_SEEN = { violence: 'Contains graphic violence', sexual: 'Contains sexual content', hate: 'Contains hate', threat: 'Contains a threat', doxxing: "Shows someone's private information", self_harm: 'Encourages self-harm', deceptive_fake: 'May be a deceptive fake' };
+  const HARM_SEEN = { violence: 'Contains graphic violence', sexual: 'Contains sexual content', hate: 'Contains hate', threat: 'Contains a threat', doxxing: "Shows someone's private information", self_harm: 'Encourages self-harm', deceptive_fake: 'May be a deceptive fake', morphing_deepfake: 'Possible morphed or deepfake image' };
 
   // Two sections, one check: "Is this real?" leads with the AI verdict and its evidence;
   // "Check before posting" leads with harm and privacy and the safe copy. The section is kept in
@@ -37,6 +37,17 @@
     return true;
   }
 
+  let lastFileMeta = null;
+  async function provenanceMatchFor(file) {
+    if (!self.argusFingerprint) return null;
+    try {
+      const { phash, mirror, sha256 } = await self.argusFingerprint(file);
+      lastFileMeta = { phash, sha256 };
+      const res = await fetch('/api/provenance/match', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phash, mirror, sha256 }) });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  }
+
   async function check(file) {
     if (file && (file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|mkv)$/i.test(file.name))) return checkVideo(file);
     $('vstage').style.display = 'none'; stopVideoBlur(); video = null; $('vid').pause();
@@ -44,14 +55,19 @@
     if (file && /\.(heic|heif)$/i.test(file.name)) { $('result').innerHTML = '<p>iPhone HEIC photos can\'t be opened in the browser. Share or export the photo as JPEG and try again.</p>'; return; }
     if (!file || !/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { $('result').innerHTML = '<p>Please choose a photo (JPEG, PNG, WebP or GIF) or a video.</p>'; return; }
     if (tooBig(file)) return;
+    lastFileMeta = null;
     const url = URL.createObjectURL(file);
     $('img').src = url; $('drop').style.display = 'none'; $('stage').style.display = 'block'; $('again').style.display = 'inline-block';
     $('overlay').innerHTML = ''; setSafe(false); $('tools').style.display = 'none';
     let s = 1; steps(s); const timer = setInterval(() => steps(Math.min(++s, 2)), 2500);
     try {
-      const res = await fetch('/api/lens/assess', { method: 'POST', body: file });
+      const [res, registryMatches] = await Promise.all([
+        fetch('/api/lens/assess', { method: 'POST', body: file }),
+        provenanceMatchFor(file),
+      ]);
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || 'Lens could not check this image.');
+      if (registryMatches) r.registryMatches = registryMatches;
       show(r);
     } catch (e) { $('result').innerHTML = `<p>${esc(failText(e))}</p>`; }
     finally { clearInterval(timer); }
@@ -81,6 +97,57 @@
   }
   // The AI result, kept short, under the harm result when posting.
   const aiAside = r => `<div class="aside">${verdictPill(r)}<p>${esc(r.summary)}</p>${editsHtml(r.edits)}<p class="meta">Switch to <a href="#real" data-goto="real">Is this real?</a> for the evidence.</p></div>`;
+
+  function registryHtml(reg, r) {
+    if (!reg?.matches?.length) return '';
+    const altered = r.harm?.category === 'morphing_deepfake' || r.verdict === 'likely_ai' || (r.edits || []).some(e => e.type === 'ai_lens');
+    const restricted = reg.matches.find(m => m.license === 'all-rights-reserved' || m.license === 'no-derivatives');
+    const unauth = altered && (restricted || r.harm?.category === 'morphing_deepfake');
+    const items = reg.matches.slice(0, 3).map(m => `<p style="margin:6px 0"><b>${esc(m.relation_text)}</b> (${m.similarity}% similar) — "${esc(m.title)}" by ${esc(m.creator)}<br><span class="id">${esc(m.content_id)}</span> · ${esc(m.license_text)}</p>`).join('');
+    return `${unauth ? `<div class="harm"><h3>Unauthorized manipulation of registered work</h3>This matches a protected photo (${esc((restricted || reg.matches[0]).content_id)}) and shows signs of morphing or AI alteration.</div>` : ''}<div class="prov"><b>Registered work found</b>${items}</div>`;
+  }
+
+  function safetyResourcesHtml(cat) {
+    if (!['morphing_deepfake', 'sexual', 'doxxing', 'threat'].includes(cat)) return '';
+    return `<div class="resources"><b>Safety &amp; takedown resources:</b> Save the signed evidence below before reporting to the platform. For non-consensual intimate/morphed images, use <a href="https://stopncii.org" target="_blank" rel="noopener noreferrer">StopNCII.org</a>. In India, report cyber harassment or morphing at <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a> or call <b>1930</b> (Women Helpline: <b>181</b>).</div>`;
+  }
+
+  function evidenceButtonHtml(r) {
+    const reg = r.registryMatches;
+    if (!(r.harm?.harmful || r.verdict === 'likely_ai' || r.verdict === 'labelled_ai' || reg?.matches?.length)) return '';
+    return `<button type="button" class="evid-btn" id="exportEvidence">Save signed evidence report</button>`;
+  }
+
+  async function downloadEvidence(r) {
+    const btn = $('exportEvidence');
+    if (btn) { btn.disabled = true; btn.textContent = 'Signing…'; }
+    try {
+      const payload = {
+        kind: 'lens',
+        site: 'lens',
+        verdict: r.verdict,
+        category: r.harm?.category || 'none',
+        label: r.label,
+        reason: r.harm?.reason || '',
+        summary: r.summary,
+        sha256: lastFileMeta?.sha256 || null,
+        phash: lastFileMeta?.phash || null,
+        signs: r.signs || [],
+        provenance_matches: r.registryMatches?.matches || [],
+      };
+      const res = await fetch('/api/evidence/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not export evidence.');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = `argus-evidence-${data.bundle.evidence_id}.json`;
+      a.click();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save signed evidence report'; }
+    }
+  }
 
   function show(r) {
     last = { kind: 'image', r };
@@ -127,11 +194,18 @@
       ${editsHtml(r.edits)}
       ${(r.signs || []).length ? `<h2>Evidence</h2><ol class="signs">${r.signs.map((s, i) => `<li data-i="${i}"><span class="num">${i + 1}</span><span><span class="what">${esc(s.what || 'Area')}</span><br>${esc(s.why)}</span></li>`).join('')}</ol>` : ''}
       <h2>What the file says</h2><ul class="facts meta">${facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+      ${registryHtml(r.registryMatches, r)}
       ${harmHtml(r, harmful.length)}
-      ${privacyHtml(regions.filter(g => g.privacy).map(g => g.what))}` : `
-      ${harmHtml(r, hiddenList)}
       ${privacyHtml(regions.filter(g => g.privacy).map(g => g.what))}
+      ${safetyResourcesHtml(r.harm?.category)}
+      ${evidenceButtonHtml(r)}` : `
+      ${harmHtml(r, hiddenList)}
+      ${registryHtml(r.registryMatches, r)}
+      ${privacyHtml(regions.filter(g => g.privacy).map(g => g.what))}
+      ${safetyResourcesHtml(r.harm?.category)}
+      ${evidenceButtonHtml(r)}
       ${aiAside(r)}`;
+    if ($('exportEvidence')) $('exportEvidence').onclick = () => downloadEvidence(r);
     for (const a of document.querySelectorAll('[data-goto]')) a.onclick = e => { e.preventDefault(); setMode(a.dataset.goto); };
     for (const li of document.querySelectorAll('ol.signs li')) {
       const g = () => $('overlay').querySelector(`g[data-i="${li.dataset.i}"]`);
@@ -207,11 +281,16 @@
       ${evidence}
       ${harmHtml(r, harmful.length)}
       ${privacyHtml(tracks.filter(t => t.privacy).map(t => t.what))}
+      ${safetyResourcesHtml(r.harm?.category)}
+      ${evidenceButtonHtml(r)}
       ${facts}` : `
       ${harmHtml(r, hiddenList)}
       ${privacyHtml(tracks.filter(t => t.privacy).map(t => t.what))}
+      ${safetyResourcesHtml(r.harm?.category)}
+      ${evidenceButtonHtml(r)}
       ${aiAside(r)}
       ${facts}`;
+    if ($('exportEvidence')) $('exportEvidence').onclick = () => downloadEvidence(r);
     for (const a of document.querySelectorAll('[data-goto]')) a.onclick = e => { e.preventDefault(); setMode(a.dataset.goto); };
     for (const b of document.querySelectorAll('[data-at]')) b.onclick = () => { $('vid').currentTime = Number(b.dataset.at); $('vid').play(); };
     $('tools').style.display = tracks.length ? 'flex' : 'none';

@@ -76,6 +76,11 @@
   .aside .verdict{font-size:13px;padding:4px 10px}
   .aside p{margin:6px 0 0}
   .aside a{color:var(--mark);font-weight:600}
+  .prov{margin-top:12px;padding:10px 14px;border-radius:12px;background:var(--ai-bg);color:var(--text);font-size:13.5px}
+  .prov .id{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .resources{margin-top:12px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);font-size:13px;background:var(--bg)}
+  .resources a{color:var(--mark);font-weight:600}
+  .evid-btn{margin-top:12px;font:600 13.5px Inter,sans-serif;padding:8px 13px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer}
   .note{margin-top:22px;font-size:12.5px;color:var(--muted)}
 </style>
 </head>
@@ -95,7 +100,7 @@
   <div class="grid">
     <section class="card">
       <label class="drop" id="drop" for="file"><div><b>Drop an image or video here</b><br>or click to choose one, or paste with Ctrl+V<br><span class="meta">Photos: JPEG, PNG, WebP or GIF up to 10 MB · Videos: MP4, MOV, WebM and more, up to 20 MB and 60 seconds</span>
-        <div class="samples">Or try a sample: <button type="button" data-sample="parcel.webp">Parcel with an address</button> <button type="button" data-sample="cafe.webp">Café photo</button> <button type="button" data-sample="parcel-pan.mp4">Video: parcel</button></div></div></label>
+        <div class="samples">Or try a sample: <button type="button" data-sample="parcel.webp">Parcel with an address</button> <button type="button" data-sample="cafe.webp">Café photo</button> <button type="button" data-sample="morph-demo.jpg">Morphed photo demo</button> <button type="button" data-sample="parcel-pan.mp4">Video: parcel</button></div></div></label>
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/gif,video/*,.mov" hidden>
       <div class="stage" id="stage"><img id="img" alt="The image being checked"><canvas id="safe" aria-label="The image with private or harmful parts blurred"></canvas><svg id="overlay" aria-hidden="true"></svg></div>
       <div class="vstage" id="vstage"><video id="vid" controls playsinline muted></video><canvas id="vblur" aria-hidden="true"></canvas></div>
@@ -109,6 +114,7 @@
   </div>
   <p class="note">No tool can prove an image is real by looking at it. Argus Lens reports AI mistakes it can point to, says "no signs found" or "can't tell" otherwise, and shows a label written into the file itself as fact.</p>
 </main>
+<script src="/phash.js"></script>
 <script src="/lens/lens.js"></script>
 </body>
 </html>

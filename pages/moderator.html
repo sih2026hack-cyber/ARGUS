@@ -14,7 +14,7 @@
   .chips button{font:13px var(--font);padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer}
   textarea.comment{min-height:84px;font:15px var(--font)}
   .verdict{display:inline-block;font-weight:700;font-size:16px;padding:6px 13px;border-radius:999px}
-  .v-clean{background:var(--ok-bg);color:var(--ok)} .v-rude,.v-unsure{background:var(--warn-bg);color:var(--warn)} .v-severe,.v-unavailable{background:var(--harm-bg);color:var(--harm)}
+  .v-clean{background:var(--ok-bg);color:var(--ok)} .v-rude,.v-unsure{background:var(--warn-bg);color:var(--warn)} .v-severe,.v-blocked,.v-unavailable{background:var(--harm-bg);color:var(--harm)}
   .meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 2px}
   .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--warn) 45%,var(--harm) 85%)}
   .rewrite{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--ok-bg);color:var(--ok)}
@@ -48,6 +48,8 @@
     <section class="card">
       <h2>2 · Your comment</h2>
       <form id="form">
+        <label for="userId" style="margin-top:0">Sender ID <span class="hint">(used to monitor repeated harassment)</span></label>
+        <div class="row" style="margin:0 0 10px;align-items:center"><input id="userId" maxlength="80" style="flex:1;min-width:160px" placeholder="demo-user"><span id="userStatus" class="pill">0 / 3 strikes</span></div>
         <textarea class="comment" id="comment" maxlength="2000" required placeholder="Write a comment…" aria-label="Comment"></textarea>
         <div class="chips" id="chips" aria-label="Try an example"></div>
         <button class="primary" id="go">Check and post</button>

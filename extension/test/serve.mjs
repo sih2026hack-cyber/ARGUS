@@ -43,9 +43,10 @@ http.createServer(async (req, res) => {
     }
     return;
   }
-  const sample = url.pathname.match(/^\/samples\/([a-z-]+\.(webp|mp4))$/);
+  const sample = url.pathname.match(/^\/samples\/([a-z0-9-]+\.(webp|png|jpg|mp4))$/);
   if (sample && fs.existsSync(path.join(SAMPLES, sample[1]))) {
-    res.writeHead(200, { 'Content-Type': sample[2] === 'mp4' ? 'video/mp4' : 'image/webp' });
+    const extMime = { mp4: 'video/mp4', webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' };
+    res.writeHead(200, { 'Content-Type': extMime[sample[2]] });
     return res.end(fs.readFileSync(path.join(SAMPLES, sample[1])));
   }
   const file = FILES[url.pathname];

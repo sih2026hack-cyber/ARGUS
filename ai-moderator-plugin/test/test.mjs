@@ -31,6 +31,10 @@ assert.equal(inspectDraft('unna kolla poren').hint, 'threat', 'Tanglish threat')
 assert.equal(inspectDraft('tujhe jaan se maar dunga').hint, 'threat', 'Hinglish threat');
 assert.equal(inspectDraft('enakku idhu pudikala').hint, null, 'harmless Tanglish');
 assert.equal(inspectDraft('Lovely weather today').hint, null);
+assert.equal(inspectDraft('I will leak your private photos online').hint, 'threat');
+assert.equal(inspectDraft('I will create a deepfake of you').hint, 'threat');
+assert.equal(inspectDraft('I know where you live').hint, 'threat');
+assert.notEqual(inspectDraft('Do not leak private photos').hint, 'threat');
 
 // --- forgiving JSON + privacy masking ---
 assert.deepEqual(parseJson('Here you go: {"a": 1} thanks'), { a: 1 });

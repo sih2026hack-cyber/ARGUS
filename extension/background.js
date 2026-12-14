@@ -27,12 +27,27 @@ async function call(path, init = {}, unavailable = UNAVAILABLE) {
 const postJson = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // ---- Comment moderator ----
+let fallbackClientId = null;
+async function getClientId() {
+  try {
+    const { argusClientId } = await chrome.storage.local.get('argusClientId');
+    if (argusClientId) return argusClientId;
+    const id = crypto.randomUUID();
+    await chrome.storage.local.set({ argusClientId: id });
+    return id;
+  } catch {
+    return (fallbackClientId ??= crypto.randomUUID());
+  }
+}
+
 async function moderate(msg) {
   try {
-    if (msg.type === 'check') return await postJson('/api/ext/check', { text: msg.text, site: msg.site, replyingTo: msg.replyingTo, post: msg.post });
+    const userId = await getClientId();
+    if (msg.type === 'check') return await postJson('/api/ext/check', { text: msg.text, site: msg.site, replyingTo: msg.replyingTo, post: msg.post, userId });
     if (msg.type === 'status') return await call(`/api/ext/status?id=${encodeURIComponent(msg.id)}`);
-    if (msg.type === 'peek') return await postJson('/api/ext/peek', { text: msg.text, site: msg.site, post: msg.post });
-    if (msg.type === 'suggest') return await postJson('/api/ext/suggest', { text: msg.text, replyingTo: msg.replyingTo, site: msg.site, post: msg.post });
+    if (msg.type === 'peek') return await postJson('/api/ext/peek', { text: msg.text, site: msg.site, post: msg.post, userId });
+    if (msg.type === 'suggest') return await postJson('/api/ext/suggest', { text: msg.text, replyingTo: msg.replyingTo, site: msg.site, post: msg.post, userId });
+    if (msg.type === 'scanIncoming') return await postJson('/api/ext/scan-incoming', { site: msg.site, comments: msg.comments, post: msg.post });
   } catch (err) {
     // Fail closed: if we can't check, the comment is not allowed.
     return msg.type === 'check'
@@ -130,7 +145,8 @@ async function captureFrame(tab, rect, dpr) {
 const frames = new Map(); // tab id → the frame just captured
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (['check', 'status', 'peek', 'suggest'].includes(msg?.type)) { moderate(msg).then(reply); return true; }
+  if (['check', 'status', 'peek', 'suggest', 'scanIncoming'].includes(msg?.type)) { moderate(msg).then(reply); return true; }
+  if (msg?.type === 'exportEvidence') { postJson('/api/evidence/export', msg.payload || {}).then(reply, err => reply({ error: err.message })); return true; }
   if (msg?.type === 'assess') { lensCheck(msg).then(reply, err => reply({ error: err.message })); return true; }
   if (msg?.type === 'identity') { identityLookup(msg).then(reply, err => reply({ error: err.message })); return true; }
   if (msg?.type === 'captureFrame') {

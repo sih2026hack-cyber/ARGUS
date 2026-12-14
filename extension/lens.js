@@ -15,13 +15,13 @@
     labelled_ai: ['#6d28d9', '#f3efff'], likely_ai: ['#6d28d9', '#f3efff'],
     no_ai_signs: ['#334155', '#f1f5f9'], cant_tell: ['#334155', '#f1f5f9'], unavailable: ['#92400e', '#fffbeb'],
   };
-  const HARM = { violence: 'Graphic violence', sexual: 'Sexual content', hate: 'Hate', threat: 'Threat', doxxing: 'Private information', self_harm: 'Self-harm', deceptive_fake: 'Deceptive fake' };
+  const HARM = { violence: 'Graphic violence', sexual: 'Sexual content', hate: 'Hate', threat: 'Threat', doxxing: 'Private information', self_harm: 'Self-harm', deceptive_fake: 'Deceptive fake', morphing_deepfake: 'Morphed / deepfake likeness' };
   // On other people's posts the viewer isn't posting anything, so the warning says what the image
   // contains, not "don't share".
   const HARM_SEEN = {
     violence: 'Contains graphic violence', sexual: 'Contains sexual content', hate: 'Contains hate',
     threat: 'Contains a threat', doxxing: "Shows someone's private information", self_harm: 'Encourages self-harm',
-    deceptive_fake: 'May be a deceptive fake',
+    deceptive_fake: 'May be a deceptive fake', morphing_deepfake: 'Possible morphed or deepfake image',
   };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -248,13 +248,21 @@
   }
 
   // Provenance: registered work this image matches, with who claimed it and the reuse terms.
-  function provenanceLine(p) {
+  function provenanceLine(p, r) {
     if (!p?.matches?.length) return '';
+    const altered = r.harm?.category === 'morphing_deepfake' || r.verdict === 'likely_ai' || (r.edits || []).some(e => e.type === 'ai_lens');
+    const restricted = p.matches.find(m => m.license === 'all-rights-reserved' || m.license === 'no-derivatives');
+    const unauth = altered && (restricted || r.harm?.category === 'morphing_deepfake');
     const items = p.matches.slice(0, 3).map(m => `<p style="margin:6px 0"><b>${esc(m.relation_text)}</b> ${m.similarity}% similar.<br>
       "${esc(m.title)}" by ${esc(m.creator)}${m.creator_verified ? ' <span class="ok">✓ verified creator</span>' : ''}<br>
       <span class="id">${esc(m.content_id)}</span> · registered ${esc(String(m.registered_at).slice(0, 10))}<br>
       ${esc(m.license_text)}${m.parent_id ? `<br>Made from <span class="id">${esc(m.parent_id)}</span>` : ''}</p>`).join('');
-    return `<div class="prov"><b>Registered work found</b>${items}<span class="sub" style="margin:0">${esc(p.note)}</span></div>`;
+    return `${unauth ? `<div class="harm"><b>Unauthorized manipulation of registered work.</b> Matches protected work ${esc((restricted || p.matches[0]).content_id)} and shows signs of morphing or AI alteration.</div>` : ''}<div class="prov"><b>Registered work found</b>${items}<span class="sub" style="margin:0">${esc(p.note)}</span></div>`;
+  }
+
+  function safetyHtml(r) {
+    if (!['morphing_deepfake', 'sexual', 'doxxing', 'threat'].includes(r.harm?.category)) return '';
+    return `<p class="edits"><b>Safety &amp; takedown help:</b> Save signed evidence first, then report to the site. For non-consensual morphed/intimate images, use <a href="https://stopncii.org" target="_blank" rel="noopener noreferrer">StopNCII.org</a>. India Cyber Crime: <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a> · <b>1930</b> (Women Helpline: <b>181</b>).</p>`;
   }
 
   function cardHtml(state) {
@@ -263,17 +271,20 @@
     const sub = r.certain ? 'from the file itself' : r.verdict === 'likely_ai' && r.confidence != null ? `${Math.round(r.confidence * 100)}% confident` : '';
     const regions = (r.harm?.regions || []).filter(g => g.privacy || r.harm.harmful);
     const priv = regions.filter(g => g.privacy).map(g => g.what);
+    const canExport = Boolean(r.harm?.harmful || r.verdict === 'likely_ai' || r.verdict === 'labelled_ai' || r.provenance?.matches?.length);
     return `<span class="verdict" style="color:${fg};background:${bg}">${esc(r.label)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}
       <p>${esc(r.summary)}</p>
       ${editsLine(r.edits)}
       ${priv.length ? `<p class="edits"><b>Blurred for privacy:</b> ${[...new Set(priv)].map(esc).join(', ')}.</p>` : ''}
       ${state.frame ? `<p class="sub" style="margin:0 0 8px">This is the frame at ${fmt(state.at)}. Press play and the outlines clear; check another frame any time.</p>` : ''}
-      ${provenanceLine(r.provenance)}
+      ${provenanceLine(r.provenance, r)}
       ${r.harm?.harmful ? `<div class="harm"><b>${esc(HARM_SEEN[r.harm.category] || 'May be harmful')}.</b> ${esc(r.harm.reason)}${regions.length ? ' Blurred on your screen.' : ''}</div>` : ''}
+      ${safetyHtml(r)}
       ${r.signs?.length ? `<h4>Evidence</h4><ol>${r.signs.map((s, i) => `<li><span class="n" style="background:#7c3aed">${i + 1}</span><span><b>${esc(s.what || 'Area')}</b>: ${esc(s.why)}</span></li>`).join('')}</ol>` : ''}
-      ${(r.signs?.some(s => s.box) || regions.length) ? `<div class="row">
+      ${(r.signs?.some(s => s.box) || regions.length || canExport) ? `<div class="row">
         ${r.signs?.some(s => s.box) || regions.length ? `<button data-act="marks">${state.showMarks ? 'Hide outlines' : 'Show outlines'}</button>` : ''}
-        ${regions.length ? `<button data-act="blur">${state.blurOn ? 'Unblur' : 'Blur again'}</button>` : ''}</div>` : ''}`;
+        ${regions.length ? `<button data-act="blur">${state.blurOn ? 'Unblur' : 'Blur again'}</button>` : ''}
+        ${canExport ? '<button data-act="evidence">Save signed evidence</button>' : ''}</div>` : ''}`;
   }
 
   // The card sits next to the image, inside the viewport.
@@ -288,6 +299,25 @@
         if (!act || !state) return;
         if (act === 'marks') state.showMarks = !state.showMarks;
         if (act === 'blur') state.blurOn = !state.blurOn;
+        if (act === 'evidence') {
+          const r = state.result;
+          chrome.runtime.sendMessage({
+            type: 'exportEvidence',
+            payload: {
+              kind: 'lens', site: location.hostname, url: cardFor?.currentSrc || cardFor?.src || location.href,
+              verdict: r.verdict, category: r.harm?.category || 'none', label: r.label,
+              reason: r.harm?.reason || '', summary: r.summary, signs: r.signs || [],
+              provenance_matches: r.provenance?.matches || [],
+            },
+          }).then(data => {
+            if (!data?.bundle) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+            a.download = `argus-evidence-${data.bundle.evidence_id}.json`;
+            a.click();
+          }).catch(() => {});
+          return;
+        }
         draw(cardFor); card.querySelector('.body').innerHTML = cardHtml(state);
       });
     }

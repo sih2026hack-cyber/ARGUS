@@ -22,7 +22,7 @@ const cleanEdits = list => (Array.isArray(list) ? list : []).slice(0, 4).flatMap
   const type = EDIT_TYPES.includes(e?.type) ? e.type : null, what = typeof e?.what === 'string' ? e.what.trim().slice(0, 60) : '';
   return type && what ? [{ type, what }] : [];
 });
-const HARM = ['none', 'violence', 'sexual', 'hate', 'threat', 'doxxing', 'self_harm', 'deceptive_fake'];
+const HARM = ['none', 'violence', 'sexual', 'hate', 'threat', 'doxxing', 'self_harm', 'deceptive_fake', 'morphing_deepfake'];
 
 // Plain words for each verdict, shown to the viewer.
 export const LABELS = {
@@ -123,6 +123,9 @@ export function createLens({ ask, lookAgain, segment, minConfidence = 0.6, reaso
         if (again.verdict === 'likely_ai' && again.confidence >= minConfidence && again.signs.length) {
           // The first summary may say nothing was found, so the second look's summary replaces it.
           model = { ...model, verdict: 'likely_ai', confidence: again.confidence, signs: again.signs, summary: again.summary || 'A closer look found signs of AI generation.', secondLook: true };
+        }
+        if (!model.harm?.harmful && again.harm?.harmful) {
+          model = { ...model, harm: again.harm };
         }
       }
     }

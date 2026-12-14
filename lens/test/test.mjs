@@ -112,6 +112,42 @@ assert.equal(r.harm.harmful, false, 'an unknown harm category is not counted as 
 r = await createLens({ ask: answer({ verdict: 'cant_tell', confidence: 0.5, signs: [], harm: { harmful: true, category: 'doxxing', reason: 'A home address is visible.' } }), segment: noSam }).assess(photo);
 assert.equal(r.harm.harmful, true); assert.equal(r.harm.category, 'doxxing');
 
+// --- morphing / deepfake harm detection (first look, second look, and video) ---
+r = await createLens({
+  ask: answer({
+    verdict: 'likely_ai',
+    confidence: 0.91,
+    kind: 'photo',
+    summary: 'A person’s face appears morphed onto another body.',
+    signs: [{ what: 'jawline seam', why: 'Skin tone and sharpness shift sharply between face and neck.', box: [300, 120, 620, 460] }],
+    harm: { harmful: true, category: 'morphing_deepfake', reason: 'A real person’s face has been morphed onto another body.', regions: [{ what: 'morphed face', box: [320, 130, 600, 430] }] },
+  }),
+  segment: noSam,
+}).assess(photo);
+assert.equal(r.verdict, 'likely_ai');
+assert.equal(r.harm.harmful, true);
+assert.equal(r.harm.category, 'morphing_deepfake');
+assert.equal(r.harm.regions.length, 1);
+assert.ok(r.harm.regions[0].hideBox, 'morphed region receives a blur hideBox');
+
+// Second look can catch a morphing deepfake even when the first look missed both AI signs and harm.
+r = await createLens({
+  ask: clean,
+  lookAgain: answer({
+    verdict: 'likely_ai',
+    confidence: 0.84,
+    summary: 'Lighting and grain on the face differ from the body.',
+    signs: [{ what: 'face lighting', why: 'Face is lit from the left while the body is lit from the right.', box: [350, 100, 600, 380] }],
+    harm: { harmful: true, category: 'morphing_deepfake', reason: 'Possible non-consensual face-swap morph.', regions: [{ what: 'morphed face', box: [350, 100, 600, 380] }] },
+  }),
+  segment: noSam,
+}).assess(photo);
+assert.equal(r.verdict, 'likely_ai');
+assert.equal(r.secondLook, undefined, 'external API result keeps standard shape');
+assert.equal(r.harm.harmful, true);
+assert.equal(r.harm.category, 'morphing_deepfake');
+assert.equal(r.harm.regions.length, 1);
+
 // SAM outlines refine the boxes; a SAM failure keeps Muse Spark's boxes.
 let asked;
 r = await createLens({ ask: answer({ verdict: 'likely_ai', confidence: 0.9, signs: [sign] }), segment: async (req) => { asked = req; return [{ id: 1, box: [110, 210, 290, 390], path: { d: 'M0 0L1 1', x: 110, y: 105, w: 180, h: 90 } }]; } }).assess(photo);
@@ -171,6 +207,20 @@ assert.equal(v.frameTimes.length, 125);
 setVideoModels({ ask: async () => JSON.stringify({ verdict: 'likely_ai', confidence: 0.9, signs: [{ at: 99, what: 'hand', why: 'Fingers merge.' }], harm: { harmful: false } }), track: async () => ({}) });
 v = await createLens().assessVideo(clip);
 assert.equal(v.verdict, 'likely_ai'); assert.equal(v.signs[0].at, info.duration, 'a time past the end is clamped');
+setVideoModels({
+  ask: async () => JSON.stringify({
+    verdict: 'likely_ai',
+    confidence: 0.88,
+    summary: 'Face flickers across frames.',
+    signs: [{ at: 1.5, what: 'face boundary', why: 'Jawline shifts against the neck.' }],
+    harm: { harmful: true, category: 'morphing_deepfake', reason: 'Face-swap morphing detected.', hide: ['face'] },
+  }),
+  track: async ({ what }) => (what === 'face' ? { 0: [300, 100, 600, 400] } : {}),
+});
+v = await createLens().assessVideo(clip);
+assert.equal(v.harm.harmful, true);
+assert.equal(v.harm.category, 'morphing_deepfake');
+assert.equal(v.harm.tracks[0].what, 'face');
 setVideoModels({ ask: async () => { throw new Error('down'); } });
 v = await createLens().assessVideo(clip);
 assert.equal(v.verdict, 'unavailable', 'a failed video check never says "authentic"');

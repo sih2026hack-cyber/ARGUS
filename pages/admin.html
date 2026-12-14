@@ -24,6 +24,7 @@
   <div id="app" hidden>
     <nav id="tabs">
       <button data-tab="review" class="on">Review queue <span id="count"></span></button>
+      <button data-tab="harassment">Harassment monitor <span id="harassmentCount"></span></button>
       <button data-tab="identity">Identity credentials</button>
       <button data-tab="registry">Content registry</button>
       <button id="logout" style="margin-left:auto">Lock</button>
@@ -33,6 +34,13 @@
       <div class="top" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">Waiting for a person</h2><button class="small" id="refresh">Refresh</button></div>
       <p class="muted">"Unsure" comments wait here unposted until you approve or keep them back. "Severe" ones are shown for the record and can only be kept back. Unanswered reviews expire after 10 minutes and stay unposted.</p>
       <div class="list" id="queue"></div>
+    </section>
+
+    <section id="harassment" class="card" hidden>
+      <div class="top" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">Repeated harassment &amp; rude comments</h2><button class="small" id="refreshHarassment">Refresh</button></div>
+      <p class="muted">Users accumulate strikes when they attempt to send rude or harassing comments. At 2 strikes they receive a warning; at 3 strikes (or 2 severe threats/harassment) they are blocked automatically.</p>
+      <div id="harassmentStats" class="row" style="margin-bottom:12px"></div>
+      <div class="list" id="offenders"></div>
     </section>
 
     <section id="identity" class="grid" hidden>

@@ -320,7 +320,7 @@
     .badge[data-state="checking"] { border-color: #2b4acb; border-top-color: transparent; animation: spin .8s linear infinite; }
     .badge[data-state="clean"] { border-color: #12b76a; background: #ecfdf3; color: #067647; }
     .badge[data-state="rude"] { border-color: #f79009; background: #fff8eb; color: #8a4b08; }
-    .badge[data-state="severe"] { border-color: #d92d20; background: #fef3f2; color: #b42318; }
+    .badge[data-state="severe"], .badge[data-state="blocked"] { border-color: #d92d20; background: #fef3f2; color: #b42318; }
     .badge[data-state="unsure"] { border-color: #7a5af8; background: #f4f3ff; color: #5925dc; }
     /* Every Argus card: centred on the screen, page dimmed behind it — it can't be missed.
        The dimmed layer is a popover, so it opens in the browser's top layer: above everything,
@@ -493,7 +493,24 @@
     if (textOf(editor) !== text) return hide();
 
     if (r.allowed) return postNow(composer, button, text);
-    const pattern = r.verdict === 'rude' || r.verdict === 'severe' ? await noteRepeat(editor, text) : '';
+
+    const serverWarning = r.harassment?.warning
+      ? `<div class="pattern">Harassment warning: ${r.harassment.strikes} of ${r.harassment.block_at} strikes — ${r.harassment.remaining} more will block you from posting.</div>`
+      : '';
+    if (r.verdict === 'blocked' || r.blocked) {
+      setButtonBlocked(composer, true, 'Argus: blocked for repeated harassment');
+      const until = r.harassment?.blocked_until && r.harassment.blocked_until !== 'permanent'
+        ? `Blocked until ${new Date(r.harassment.blocked_until).toLocaleString()}.`
+        : 'Blocked until reviewed by a moderator.';
+      return show(
+        'danger',
+        `${pill(r.label || 'Blocked')}<div class="title">Posting blocked</div><div class="reason">${esc(r.reason)}</div>${r.original_reason ? `<div class="muted" style="margin-top:6px">Last flagged message: ${esc(r.original_reason)}</div>` : ''}<div class="pattern">${esc(until)}</div>
+         <div class="muted" style="margin-top:8px">Safety &amp; takedown help: <a href="https://stopncii.org" target="_blank" rel="noopener noreferrer">StopNCII.org</a> · <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a> (Helpline 1930 / Women 181).</div>
+         <div class="buttons"><button class="close" data-act="close">Close</button></div>`
+      );
+    }
+
+    const pattern = serverWarning || (r.verdict === 'rude' || r.verdict === 'severe' ? await noteRepeat(editor, text) : '');
 
     if (r.verdict === 'rude') {
       const argus = r.suggestion
@@ -596,6 +613,7 @@
     clean: 'Looks good',
     rude: 'Could come across as rude — click for a better way to say it',
     severe: "This can't be posted — click to see why",
+    blocked: "Posting blocked for repeated harassment — click for details",
     unsure: 'Not sure how this reads — a moderator will check it when you post',
     paused: "Live checks paused for a moment — it'll still be checked when you post",
     unavailable: "Couldn't check right now — it'll be checked when you post",
@@ -655,16 +673,16 @@
 
   function setBadge(state) {
     badge.dataset.state = state;
-    badge.textContent = state === 'clean' ? '✓' : state === 'rude' || state === 'severe' || state === 'unsure' ? '!' : 'A'; // A for ARGUS while idle or checking
+    badge.textContent = state === 'clean' ? '✓' : state === 'rude' || state === 'severe' || state === 'blocked' || state === 'unsure' ? '!' : 'A'; // A for ARGUS while idle or checking
     badge.title = state === 'unsure' && isPrivate() ? 'Not sure how this reads — try rephrasing it'
       : state === 'unavailable' && liveError ? `${liveError} It will be checked when you ${isPrivate() ? 'send' : 'post'} it.`
       : BADGE_TEXT[state] || BADGE_TEXT.idle;
     badge.setAttribute('aria-label', `Argus: ${badge.title}`);
     if (live) {
-      const flagged = state === 'rude' || state === 'severe' || state === 'unsure';
+      const flagged = state === 'rude' || state === 'severe' || state === 'blocked' || state === 'unsure';
       const hasText = normalize(textOf(live.editor)).length > 0;
-      setButtonBlocked(live.composer, flagged || (state !== 'clean' && hasText),
-        flagged ? 'Argus: rewrite this before sending' : 'Argus: checking this first — click to check now');
+      setButtonBlocked(live.composer, state === 'blocked' || flagged || (state !== 'clean' && hasText),
+        state === 'blocked' ? 'Argus: blocked for repeated harassment' : flagged ? 'Argus: rewrite this before sending' : 'Argus: checking this first — click to check now');
     }
     placeBadge();
   }
@@ -719,7 +737,7 @@
     if (live && normalize(textOf(live.editor)) === key) {
       setBadge(verdict || 'unavailable');
       // A problem: open the card by itself (once per text), without taking the cursor.
-      if ((verdict === 'rude' || verdict === 'severe' || verdict === 'unsure') && !dismissed.has(key) && card.hidden) {
+      if ((verdict === 'rude' || verdict === 'severe' || verdict === 'blocked' || verdict === 'unsure') && !dismissed.has(key) && card.hidden) {
         openFromBadge({ auto: true });
       }
     } else scheduleLive();
@@ -748,6 +766,12 @@
       return open('', `<div class="title">Argus</div><div class="reason">${esc(badge.title.replace(/^Argus: /, ''))}</div>${close}`);
     }
     if (result.verdict === 'clean') return open('ok', `<div class="title">Looks good</div>${close}`);
+    if (result.verdict === 'blocked') {
+      return open(
+        'danger',
+        `${pill(result.label || 'Blocked')}<div class="title">Posting blocked</div><div class="reason">${esc(result.reason)}</div>${close}`
+      );
+    }
     if (result.verdict === 'severe') {
       return open(
         'danger',

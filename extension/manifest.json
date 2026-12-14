@@ -38,6 +38,16 @@
     },
     {
       "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "shield.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://www.youtube.com/*",
         "https://m.youtube.com/*",
         "https://www.reddit.com/*",

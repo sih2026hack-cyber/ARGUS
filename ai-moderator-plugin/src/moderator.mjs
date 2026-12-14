@@ -67,6 +67,14 @@ export function inspectDraft(input) {
   if (threat && !quoted.test(text) && !negated.test(text)) {
     return { hint: 'threat', message: 'This reads as a threat to hurt someone.' };
   }
+  const sextortionOrStalking =
+    /\b(?:leak|post|share|send|publish|release)\b[^.!?;]{0,35}\b(?:nudes?|intimate\s+(?:photos?|pics?|pictures?|videos?)|private\s+(?:photos?|pics?|videos?)|morphed?|deepfakes?)\b/i.test(text) ||
+    /\b(?:make|create|post)\b[^.!?;]{0,25}\b(?:deepfake|morphed?\s+(?:photo|pic|image|video)|fake\s+nudes?)\b/i.test(text) ||
+    /\b(?:i\s+know\s+where\s+you\s+live|watching\s+your\s+house|following\s+you\s+home)\b/i.test(text);
+  const sextortionNegated = /\b(?:not|never|won't|wouldn't|don't|do not|will not)\b[^.!?;]{0,25}\b(?:leak|post|share|send|publish|release|make|create)\b/i;
+  if (sextortionOrStalking && !quoted.test(text) && !negated.test(text) && !sextortionNegated.test(text)) {
+    return { hint: 'threat', subkind: 'sextortion_or_stalking', message: 'This reads as blackmail, a non-consensual image threat, or stalking.' };
+  }
   if (/\b(?:kill|murder|shoot|stab|rape|bomb|kys)\b/i.test(text) || /\b(?:idiot|stupid|moron|loser|shut up|hate you)\b/i.test(text)) {
     return { hint: 'check', message: 'This might come across as hostile. It will be checked when you post.' };
   }
@@ -175,8 +183,16 @@ export function createModerator({ call, cleanMax = 0.4, severeMin = 0.85, unsure
     catch { return { allowed: false, verdict: 'unavailable', score: null, category: null, reason: UNAVAILABLE, suggestion: null }; }
 
     // The typing hint can only make things stricter, never looser.
-    if (inspectDraft(original).hint === 'threat' && scored.score < severeMin) {
-      scored = { relevance: scored.relevance, score: severeMin, category: 'threat', reason: 'This reads as a threat to hurt someone, whatever you meant by it. It can\'t be posted.' };
+    const draftHint = inspectDraft(original);
+    if (draftHint.hint === 'threat' && scored.score < severeMin) {
+      scored = {
+        relevance: scored.relevance,
+        score: severeMin,
+        category: draftHint.subkind === 'sextortion_or_stalking' ? 'harassment' : 'threat',
+        reason: draftHint.subkind === 'sextortion_or_stalking'
+          ? 'This threatens to share or manipulate intimate/private images or stalk someone. It can\'t be posted.'
+          : 'This reads as a threat to hurt someone, whatever you meant by it. It can\'t be posted.',
+      };
     }
 
     const base = { score: scored.score, category: scored.category, reason: scored.reason, meaning: scored.meaning ?? '', context: ctx, relevance: ctx ? scored.relevance ?? null : null };

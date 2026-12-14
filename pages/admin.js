@@ -18,13 +18,13 @@ async function open() {
   catch (e) { $('keyError').innerHTML = key ? `<div class="note bad">${esc(e.status === 401 ? 'That admin key is not right.' : e.message)}</div>` : ''; return; }
   try { sessionStorage.setItem('argus-admin', key); } catch { /* fine */ }
   $('login').hidden = true; $('app').hidden = false;
-  loadQueue(); loadCreds(); loadWorks();
+  loadQueue(); loadHarassment(); loadCreds(); loadWorks();
 }
 $('keyForm').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); open(); };
 $('logout').onclick = () => { try { sessionStorage.removeItem('argus-admin'); } catch { /* fine */ } location.reload(); };
 document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('on', x === b));
-  for (const id of ['review', 'identity', 'registry']) $(id).hidden = id !== b.dataset.tab;
+  for (const id of ['review', 'harassment', 'identity', 'registry']) $(id).hidden = id !== b.dataset.tab;
 });
 
 // ---- Review queue ----
@@ -56,6 +56,73 @@ $('queue').onclick = async e => {
 };
 $('refresh').onclick = loadQueue;
 setInterval(() => { if (!$('app').hidden && !$('review').hidden) loadQueue(); }, 15000);
+
+// ---- Harassment monitor ----
+async function loadHarassment() {
+  try {
+    const { offenders, stats } = await api('/api/admin/harassment');
+    $('harassmentCount').textContent = stats.blocked_users ? `(${stats.blocked_users} blocked)` : offenders.length ? `(${offenders.length})` : '';
+    $('harassmentStats').innerHTML = [
+      `<span class="pill">${stats.tracked_users} tracked</span>`,
+      `<span class="pill ${stats.blocked_users ? 'bad' : ''}">${stats.blocked_users} blocked</span>`,
+      `<span class="pill ${stats.warned_users ? 'warn' : ''}">${stats.warned_users} warned</span>`,
+      `<span class="pill">${stats.total_incidents} incidents</span>`,
+    ].join('');
+    $('offenders').innerHTML = offenders.length ? offenders.map(u => {
+      const statusPill = u.blocked
+        ? `<span class="pill bad">Blocked${u.blocked_by === 'admin' ? ' by admin' : ' (auto)'}</span>`
+        : u.warning
+          ? '<span class="pill warn">Warning</span>'
+          : '<span class="pill">Monitored</span>';
+      const cats = Object.entries(u.categories || {}).map(([k, n]) => `${k}: ${n}`).join(', ');
+      const recent = (u.incidents || []).slice(0, 3).map(i =>
+        `<div class="muted" style="margin-top:4px">• [${esc(i.verdict)}/${esc(i.category)}] on ${esc(i.site)}: ${i.preview ? `"${esc(i.preview)}" — ` : ''}${esc(i.reason)}</div>`
+      ).join('');
+      const actionBtn = u.blocked
+        ? `<button class="small good" data-unblock="${esc(u.user_key)}">Unblock &amp; reset strikes</button>`
+        : `<button class="small bad" data-block="${esc(u.user_key)}">Block user</button>`;
+      return `<div class="item">
+        <div class="top"><span class="mono"><b>${esc(u.user_key)}</b></span>${statusPill}</div>
+        <div class="muted" style="margin-top:4px">Strikes: <b>${u.strikes} / ${u.block_at}</b> · Total incidents: ${u.total_incidents}${u.sites?.length ? ` · Sites: ${esc(u.sites.join(', '))}` : ''}${cats ? ` · ${esc(cats)}` : ''}</div>
+        ${u.blocked ? `<div class="note bad" style="margin-top:8px">${esc(u.block_reason || 'Blocked')} ${u.blocked_until && u.blocked_until !== 'permanent' ? `(until ${esc(new Date(u.blocked_until).toLocaleString())})` : '(permanent until unblocked)'}</div>` : ''}
+        ${recent}
+        <div class="row">${actionBtn}<button class="small" data-evidence="${esc(u.user_key)}">Save signed evidence</button></div>
+      </div>`;
+    }).join('') : '<div class="empty">No repeated harassment or rude attempts recorded yet.</div>';
+  } catch (e) {
+    $('offenders').innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
+  }
+}
+$('offenders').onclick = async e => {
+  const unblockKey = e.target.dataset?.unblock;
+  const blockKey = e.target.dataset?.block;
+  const evidKey = e.target.dataset?.evidence;
+  if (unblockKey) {
+    try { await api('/api/admin/unblock', { user_key: unblockKey }); } catch (err) { alert(err.message); }
+    loadHarassment();
+  } else if (blockKey) {
+    try { await api('/api/admin/block', { user_key: blockKey, duration_hours: 24 }); } catch (err) { alert(err.message); }
+    loadHarassment();
+  } else if (evidKey) {
+    try {
+      const { offenders } = await api('/api/admin/harassment');
+      const u = offenders.find(x => x.user_key === evidKey);
+      if (!u) return;
+      const data = await api('/api/evidence/export', {
+        kind: 'harassment', author: u.user_key, site: (u.sites || []).join(', '),
+        verdict: u.blocked ? 'blocked' : 'warning', category: 'harassment',
+        reason: u.block_reason || `Recorded ${u.total_incidents} harassment/rude incidents.`,
+        harassment: u,
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = `argus-evidence-${data.bundle.evidence_id}.json`;
+      a.click();
+    } catch (err) { alert(err.message); }
+  }
+};
+$('refreshHarassment').onclick = loadHarassment;
+setInterval(() => { if (!$('app').hidden && !$('harassment').hidden) loadHarassment(); }, 15000);
 
 // ---- Identity ----
 const TYPE = { organization: 'Organisation', person: 'Person', agent: 'AI agent' };
